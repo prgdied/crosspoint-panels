@@ -18,7 +18,7 @@
 class Activity;    // forward declaration
 class RenderLock;  // forward declaration
 
-enum class HomeMenuItem { NONE, FILE_BROWSER, LIBRARY, PLUGINS, OPDS_BROWSER, SLEEP_PICTURES, FILE_TRANSFER, SETTINGS_MENU };
+enum class HomeMenuItem { NONE, FILE_BROWSER, LIBRARY, PLUGINS, OPDS_BROWSER, PANELS, FILE_TRANSFER, SETTINGS_MENU };
 
 /**
  * ActivityManager
@@ -93,7 +93,7 @@ class ActivityManager {
   void goToLibrary();
   void goToBrowser();
   void goToPlugins();
-  void goToSleepPictures();
+  void goToPanels(std::string page = "home", bool afterSleep = false);
   void goToReader(std::string path, bool allowFastInitialRefresh = false);
   void goToSleep(bool fromTimeout = false);
   void goToBoot();
@@ -111,6 +111,7 @@ class ActivityManager {
   bool preventAutoSleep() const;
   bool requiresExclusiveStorageLoop() const;
   bool isReaderActivity() const;
+  bool isPanels() const;  // Panels is in front, or behind a screen it opened
   // Bluetooth page turner (lib/BlePageTurner): the book in front, whether it has painted a page, and
   // a page or chapter turn from a remote. False when no book in front took the turn.
   bool isForegroundReader() const;

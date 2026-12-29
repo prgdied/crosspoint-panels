@@ -34,6 +34,7 @@
 #include "SilentRestart.h"
 #include "StatusBarSettingsActivity.h"
 #include "TextSettingsActivity.h"
+#include "activities/home/SleepPicturesActivity.h"
 #include "activities/network/WifiSelectionActivity.h"
 #include "activities/util/IntervalSelectionActivity.h"
 #include "components/UITheme.h"
@@ -168,7 +169,9 @@ void SettingsActivity::rebuildSettings() {
       setting.nameId = StrId::STR_PAGE_TURN_LONG_PRESS;
     }
     const bool isUiTheme = setting.nameId == StrId::STR_UI_THEME;
+    const bool isSleepScreen = setting.valuePtr == &CrossPointSettings::sleepScreen;
     settings.push_back(std::move(setting));
+    if (isSleepScreen) addAction(SettingsSection::Display, StrId::STR_SLEEP_PICTURES, SettingAction::SleepPictures);
     if (isUiTheme) addAction(SettingsSection::Display, StrId::STR_UI_FONT, SettingAction::UiFont);
   }
 
@@ -451,6 +454,9 @@ void SettingsActivity::toggleSelectedSetting() {
         startActivityForResult(std::move(activity), resultHandler);
         break;
       }
+      case SettingAction::SleepPictures:
+        startActivityForResult(std::make_unique<SleepPicturesActivity>(renderer, mappedInput), resultHandler);
+        break;
       case SettingAction::ClearCache:
         startActivityForResult(std::make_unique<ClearCacheActivity>(renderer, mappedInput), resultHandler);
         break;

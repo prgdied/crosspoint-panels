@@ -145,7 +145,7 @@ void SleepPicturesActivity::openPictures(const size_t from, const size_t to) {
 void SleepPicturesActivity::onBackButton() {
   if (back.empty()) {
     fillSleepQueue(manga, ebooks);
-    activityManager.goHome();
+    finish();
     return;
   }
   RenderLock lock(*this);

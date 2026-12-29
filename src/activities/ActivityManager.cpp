@@ -24,7 +24,7 @@
 #include "home/CrashActivity.h"
 #include "home/FileBrowserActivity.h"
 #include "home/HomeActivity.h"
-#include "home/SleepPicturesActivity.h"
+#include "home/PanelsActivity.h"
 #include "library/LibraryListActivity.h"
 #include "network/CrossPointWebServerActivity.h"
 #include "network/UsbDriveActivity.h"
@@ -339,8 +339,8 @@ void ActivityManager::goToPlugins() {
   replaceActivity(std::make_unique<PluginCatalogActivity>(renderer, mappedInput, /*rootMode=*/true));
 }
 
-void ActivityManager::goToSleepPictures() {
-  replaceActivity(std::make_unique<SleepPicturesActivity>(renderer, mappedInput));
+void ActivityManager::goToPanels(std::string page, const bool afterSleep) {
+  replaceActivity(std::make_unique<PanelsActivity>(renderer, mappedInput, std::move(page), afterSleep));
 }
 
 void ActivityManager::goToReader(std::string path, const bool allowFastInitialRefresh) {
@@ -388,8 +388,8 @@ void ActivityManager::goHome(HomeMenuItem initialMenuItem, bool cleanInitialRefr
       initialMenuItem = HomeMenuItem::PLUGINS;
     } else if (activityName == "OpdsBookBrowser") {
       initialMenuItem = HomeMenuItem::OPDS_BROWSER;
-    } else if (activityName == "SleepPictures") {
-      initialMenuItem = HomeMenuItem::SLEEP_PICTURES;
+    } else if (activityName == "Panels") {
+      initialMenuItem = HomeMenuItem::PANELS;
     } else if (activityName == "CrossPointWebServer") {
       initialMenuItem = HomeMenuItem::FILE_TRANSFER;
     } else if (activityName == "Settings" || activityName == "SettingsList") {
@@ -434,6 +434,12 @@ bool ActivityManager::isReaderActivity() const {
   return std::any_of(stackActivities.begin(), stackActivities.end(),
                      [](const auto& activity) { return activity->isReaderActivity(); }) ||
          (currentActivity && currentActivity->isReaderActivity());
+}
+
+bool ActivityManager::isPanels() const {
+  return std::any_of(stackActivities.begin(), stackActivities.end(),
+                     [](const auto& activity) { return activity->name == "Panels"; }) ||
+         (currentActivity && currentActivity->name == "Panels");
 }
 
 bool ActivityManager::isForegroundReader() const {

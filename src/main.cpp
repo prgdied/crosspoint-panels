@@ -67,6 +67,8 @@
 #include "util/PluginEvents.h"
 #include "util/ScreenshotUtil.h"
 #include "activities/boot_sleep/SleepActivity.h"
+#include "activities/home/PanelsActivity.h"
+#include "util/PanelStore.h"
 #include "util/SleepPictureStore.h"
 #include "util/SlideSwitch.h"
 #include "util/TaskWatchdog.h"
@@ -150,7 +152,8 @@ constexpr uint32_t SILENT_REBOOT_TARGET_HOME = 0;
 constexpr uint32_t SILENT_REBOOT_TARGET_READER = 1;
 constexpr uint32_t SILENT_REBOOT_TARGET_SETTINGS = 2;
 constexpr uint32_t SILENT_REBOOT_TARGET_JOIN_NETWORK = 3;
-constexpr uint32_t SILENT_REBOOT_TARGET_MAX = SILENT_REBOOT_TARGET_JOIN_NETWORK;
+constexpr uint32_t SILENT_REBOOT_TARGET_PANELS = 4;
+constexpr uint32_t SILENT_REBOOT_TARGET_MAX = SILENT_REBOOT_TARGET_PANELS;
 constexpr uint32_t SILENT_REBOOT_LIGHT_ON = 1U << 0;
 constexpr uint32_t SILENT_REBOOT_SUPPRESS_POWER = 1U << 1;
 constexpr uint32_t SILENT_REBOOT_OVER_PICTURE = 1U << 2;  // a sleep picture is on screen: clean it off
@@ -226,7 +229,9 @@ static void wakeInsteadOfSleeping() {
   const bool reader = APP_STATE.lastSleepFromReader && !APP_STATE.openEpubPath.empty();
   APP_STATE.showBootScreen = true;
   APP_STATE.saveToFile();
-  silentRebootTarget = reader ? SILENT_REBOOT_TARGET_READER : SILENT_REBOOT_TARGET_HOME;
+  silentRebootTarget = reader                          ? SILENT_REBOOT_TARGET_READER
+                       : !APP_STATE.sleepPanel.empty() ? SILENT_REBOOT_TARGET_PANELS
+                                                       : SILENT_REBOOT_TARGET_HOME;
   silentRebootPayload = SILENT_REBOOT_SUPPRESS_POWER | SILENT_REBOOT_OVER_PICTURE;
   if (SETTINGS.frontlightOn != 0 && SETTINGS.frontlightRestoreOnWake != 0) silentRebootPayload |= SILENT_REBOOT_LIGHT_ON;
   silentRebootMagic = SILENT_REBOOT_MAGIC;
@@ -234,7 +239,31 @@ static void wakeInsteadOfSleeping() {
   ESP.restart();
 }
 
+// The panel clock while asleep. Kept through deep sleep, lost on any other restart.
+struct PanelClockState {
+  int minute;            // on the screen, -1 = not running
+  uint32_t fetchAt;      // UTC: ask the server again
+  uint32_t failures;     // in a row
+  int timeSetOn;         // day of the year the clock chip was last set
+  int picture;           // panels::Picture on the screen
+  uint32_t changeAt;     // UTC: another picture is due, 0 = not planned
+  uint32_t awayAt;       // UTC: when the pictures for away from home were fetched
+};
+RTC_DATA_ATTR static PanelClockState panelClock = {-1, 0, 0, -1, 0, 0, 0};
+constexpr uint32_t PANEL_AWAY_EVERY = 3000;  // seconds
+constexpr int PANEL_CLOCK_MIN_BATTERY = 10;
+
+static bool batteryAllowsClock() { return powerManager.getBatteryPercentage() > PANEL_CLOCK_MIN_BATTERY || gpio.isUsbConnected(); }
+
+static void armPanelClock() {
+  time_t utc;
+  struct tm now;
+  if (panelClock.minute < 0 || !panels::localNow(utc, now)) return;
+  esp_sleep_enable_timer_wakeup((60 - now.tm_sec) * 1000000ULL + 100000ULL);
+}
+
 static void armSleepRotation() {
+  if (SleepActivity::panelMinute >= 0 || panelClock.minute >= 0) return armPanelClock();
   const uint32_t seconds = SETTINGS.sleepRotate < SLEEP_ROTATE_COUNT ? SLEEP_ROTATE_SECONDS[SETTINGS.sleepRotate] : 0;
   if (seconds == 0 || !SleepActivity::pictureShown) return;
   if (powerManager.getBatteryPercentage() <= 15 && !gpio.isUsbConnected()) return;  // keep some for reading
@@ -504,7 +533,7 @@ static bool joinWifiForSleep(const bool showPopup) {
     delay(100);
     WiFi.begin(network.ssid.c_str(), network.password.c_str());
     const unsigned long joinDeadline = millis() + 10000;
-    while (WiFi.status() != WL_CONNECTED && millis() < joinDeadline) {
+    while (WiFi.status() != WL_CONNECTED && millis() < joinDeadline && !wakeAsked()) {
       delay(100);
     }
     if (WiFi.status() == WL_CONNECTED) break;
@@ -643,6 +672,8 @@ static bool holdSleepWhileUsbPowered() {
 void enterDeepSleep(bool fromTimeout = false) {
   HalPowerManager::Lock powerLock;  // Ensure we are at normal CPU frequency for sleep preparation
   APP_STATE.lastSleepFromReader = activityManager.isReaderActivity();
+  const bool fromPanels = activityManager.isPanels();
+  APP_STATE.sleepPanel = fromPanels ? PanelsActivity::lastPage : "";
 
   watchPowerButton();
 
@@ -661,7 +692,7 @@ void enterDeepSleep(bool fromTimeout = false) {
   sleepJoinFailed = false;
   deliverSleepPluginEvents(bluetoothStopped);
 
-  const bool isQuickResumeSleep =
+  const bool quickResumeSet =
       SETTINGS.sleepScreen == CrossPointSettings::SLEEP_SCREEN_MODE::QUICK_RESUME ||
       (fromTimeout &&
        SETTINGS.quickResumeSleepScreen == CrossPointSettings::QUICK_RESUME_SLEEP_SCREEN::QUICK_RESUME_AFTER_TIMEOUT);
@@ -671,7 +702,30 @@ void enterDeepSleep(bool fromTimeout = false) {
 
   APP_STATE.saveToFile();
 
+  bool panelFresh = false;
+  // The first time there is no panel picture yet; later ones are fetched once asleep, so this stays quick.
+  if (fromPanels || (SETTINGS.sleepScreen == CrossPointSettings::SLEEP_SCREEN_MODE::PANEL && !quickResumeSet)) {
+    const bool first = !Storage.exists(panels::SLEEP_FILE);
+    if (WiFi.status() == WL_CONNECTED || (first && bluetoothStopped && joinWifiForSleep(true))) {
+      panels::Pack fresh;
+      panelFresh = panels::fetchSleep(panels::loadServer(), fresh, wakeAsked) == panels::Result::Ok;
+    }
+  }
+  SleepActivity::panelFirst = fromPanels && Storage.exists(panels::SLEEP_FILE);
+  const bool isQuickResumeSleep = quickResumeSet && !SleepActivity::panelFirst;
+  panelClock.minute = -1;
+  SleepActivity::panelWithTime = batteryAllowsClock();
+
   activityManager.goToSleep(fromTimeout);
+  if (SleepActivity::panelMinute >= 0) {
+    panelClock.minute = SleepActivity::panelMinute;
+    panelClock.failures = 0;
+    panelClock.picture = SleepActivity::panelPicture;
+    panelClock.changeAt = SleepActivity::panelChangeAt;
+    time_t utc = 0;
+    // An older picture is replaced a minute from now, so falling asleep stays quick.
+    panelClock.fetchAt = panelFresh && halClock.utcNow(utc) ? static_cast<uint32_t>(utc) + 1800 : 0;
+  }
 
   if (isQuickResumeSleep) {
     saveSleepFrameBuffer();
@@ -705,7 +759,7 @@ void enterDeepSleep(bool fromTimeout = false) {
   powerManager.startDeepSleep(gpio, wakeOnHeldButton);
 }
 
-void setupDisplayAndFonts(bool seamless = false) {
+void setupDisplayAndFonts(bool seamless = false, bool withFonts = true) {
 #if !FREEINK_MCU_C3
   // C3 resolves its controller in HalGPIO::begin() before SPI claims the
   // display pins. X4 Pro skips that C3-only path, so probe here before
@@ -728,6 +782,7 @@ void setupDisplayAndFonts(bool seamless = false) {
   renderer.begin();
   activityManager.begin();
   LOG_DBG("MAIN", "Display initialized");
+  if (!withFonts) return;
 
   // Initialize font decompressor for compressed reader fonts
   if (!fontDecompressor.init()) {
@@ -748,6 +803,79 @@ void setupDisplayAndFonts(bool seamless = false) {
   sdFontSystem.begin(renderer, smallFontFamily, ui10FontFamily, ui12FontFamily);
 
   LOG_DBG("MAIN", "Fonts setup");
+}
+
+// A minute has passed: change the digits, now and then get a new picture, and sleep on. The rest of the start-up is
+// skipped, this runs 1440 times a day.
+static void panelClockTick() {
+  watchPowerButton();
+  if (gpio.isPowerButtonPhysicallyPressed()) powerPressedAgain = true;
+  setupDisplayAndFonts(true, false);
+  {
+    RenderLock lock;
+    const SleepActivity sleep(renderer, mappedInputManager);
+    display.setInverted(false);
+    renderer.setOrientation(GfxRenderer::Orientation::Portrait);
+    time_t utc = 0;
+    struct tm now = {};
+    panels::Pack pack;
+    uint32_t again = 1800;
+    bool redraw = false;
+    if (!panels::localNow(utc, now) || !batteryAllowsClock() || 
+        !panels::load(panels::pictureFile(static_cast<panels::Picture>(panelClock.picture)), pack) || !pack.clock.present) {
+      sleep.showPanel(false);  // a clock that stands still would be wrong: leave the time out
+      panelClock.minute = -1;
+    } else {
+      const int minute = now.tm_hour * 60 + now.tm_min;
+      // The controller forgot the picture. Tell it what is on the screen, then only what changed is driven.
+      renderer.clearScreen();
+      for (int y = 0; y < panels::HEIGHT; ++y) {
+        for (int x = 0; x < panels::WIDTH; ++x) {
+          if (pack.level(x, y) < 3) renderer.drawPixel(x, y);
+        }
+      }
+      const auto put = [](const int x, const int y, const bool black) { renderer.drawPixel(x, y, black); };
+      const struct tm before = now;
+      if (pack.hasDay(panels::dateKey(before))) pack.drawDay(panels::dateKey(before), put);
+      pack.drawTime(panelClock.minute, panels::hours24(), put);
+      renderer.cleanupGrayscaleWithFrameBuffer();
+      pack.drawTime(minute, panels::hours24(), put);
+      const panels::Area& area = pack.clock.area;
+      renderer.displayWindow(area.x, area.y, area.w, area.h);
+      redraw = minute < panelClock.minute ||  // midnight: the date changes
+               (panelClock.changeAt != 0 && static_cast<uint32_t>(utc) >= panelClock.changeAt);
+      panelClock.minute = minute;
+      if (pack.nextSeconds >= 60) again = pack.nextSeconds;
+    }
+    if (panelClock.minute >= 0 && (redraw || static_cast<uint32_t>(utc) >= panelClock.fetchAt) && !wakeAsked()) {
+      const bool joined = joinWifiForSleep(false);
+      const auto server = panels::loadServer();
+      const bool fetched = joined && panels::fetchSleep(server, pack, wakeAsked) == panels::Result::Ok;
+      if (fetched && static_cast<uint32_t>(utc) - panelClock.awayAt >= PANEL_AWAY_EVERY && !wakeAsked()) {
+        pack = {};
+        if (panels::fetchAway(server, wakeAsked)) panelClock.awayAt = static_cast<uint32_t>(utc);
+      }
+      if (joined && panelClock.timeSetOn != now.tm_yday && halClock.syncFromNTP()) panelClock.timeSetOn = now.tm_yday;
+      WiFi.disconnect(true);
+      WiFi.mode(WIFI_OFF);
+      panelClock.failures = fetched ? 0 : panelClock.failures + 1;
+      // Away from home: ask less and less often, at most every 4 hours apart.
+      panelClock.fetchAt = static_cast<uint32_t>(utc) + (again << std::min<uint32_t>(panelClock.failures, 3));
+      // Also without an answer: a full paint clears what many small ones leave behind.
+      if (!wakeAsked()) {
+        if (!sleep.showPanel()) sleep.showPanel(false);
+        panelClock.minute = SleepActivity::panelMinute;
+        panelClock.picture = SleepActivity::panelPicture;
+        panelClock.changeAt = SleepActivity::panelChangeAt;
+      }
+    }
+  }
+  wakeInsteadOfSleeping();
+  armSleepRotation();
+  halTiltSensor.deepSleep();
+  display.deepSleep();
+  Storage.prepareForDeepSleep();
+  powerManager.startDeepSleep(gpio);
 }
 
 void setup() {
@@ -853,6 +981,12 @@ void setup() {
   // Push the saved timezone's POSIX rule into the clock (migrating the legacy
   // UTC-offset setting on first boot after the update).
   timezones::applyToClock();
+
+  if (esp_reset_reason() == ESP_RST_DEEPSLEEP && esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_TIMER &&
+      panelClock.minute >= 0) {
+    panelClockTick();
+    return;
+  }
 
   // "Change while asleep": only the timer woke the X4. Show the next picture and go back to sleep.
   if (esp_reset_reason() == ESP_RST_DEEPSLEEP && esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_TIMER) {
@@ -1028,11 +1162,17 @@ void setup() {
   } else if (resume == BootResume::Silent && snapshotTarget == SILENT_REBOOT_TARGET_SETTINGS) {
     // Back out of the WiFi rows and the user is where they left off, not on Home.
     activityManager.goToSettings(SettingsSection::Network);
+  } else if (resume == BootResume::Silent && snapshotTarget == SILENT_REBOOT_TARGET_PANELS) {
+    activityManager.goToPanels(APP_STATE.sleepPanel, wokeOverPicture);
   } else if (resume == BootResume::Silent) {
     // target == home (or reader with no open book): land on home — don't fall
     // through to the sleep-wake "resume reader" logic, which fires on stale
     // openEpubPath + lastSleepFromReader from a prior session.
     activityManager.goHome(HomeMenuItem::NONE, wokeOverPicture);
+  } else if (resume == BootResume::SplashlessWake && !APP_STATE.sleepPanel.empty() &&
+             !mappedInputManager.isPressed(MappedInputManager::Button::Back)) {
+    // Asleep in Panels, awake in Panels. Holding Back goes Home, as from a book.
+    activityManager.goToPanels(APP_STATE.sleepPanel, cleanInitialHome);
   } else if (APP_STATE.openEpubPath.empty() || !APP_STATE.lastSleepFromReader ||
              (!isSharedBackPower && mappedInputManager.isPressed(MappedInputManager::Button::Back)) ||
              APP_STATE.readerActivityLoadCount > 0) {

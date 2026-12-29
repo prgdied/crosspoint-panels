@@ -1,6 +1,6 @@
 # CrossPoint Reader
 
-> **Unofficial fork** of [CrossPoint](https://github.com/crosspoint-reader/crosspoint-reader) with a manga menu and selectable sleep pictures. See [FORK.md](FORK.md).
+> **Unofficial fork** of [CrossPoint](https://github.com/crosspoint-reader/crosspoint-reader) with pages and a clock from your own server (made for Home Assistant), a manga menu and selectable sleep pictures. See [FORK.md](FORK.md).
 
 [![Fund contributors](https://img.shields.io/badge/%F0%9F%91%91_Fund_contributors-royalty.dev-BB953A?style=for-the-badge&labelColor=1a1a1a)](https://app.royalty.dev/crosspoint-reader/crosspoint-reader)
 

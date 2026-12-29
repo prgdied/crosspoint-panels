@@ -3,13 +3,24 @@
 Based on CrossPoint **2.1.0**. Built and used on the **Xteink X4 Classic**; other devices are untested.
 This is an unofficial fork: please don't report problems with it to the CrossPoint project.
 
+## Home > Panels
+Shows pages from a server on your own network and tells it which item was pressed. The firmware knows nothing about what is on them.
+[`panel-server/`](panel-server) is such a server for Home Assistant: overview, lights, vacuum, weather, lists, TV remote.
+- Side buttons move, the front Left and Right buttons change the page, Confirm does it, Back leaves. A page can take all buttons for itself (TV remote).
+- Buttons, network and the slow screen run side by side: a press goes out at once, the screen paints only the newest state.
+- **Panel clock** (falling asleep in Panels, or everywhere with Settings > Display > Sleep Screen = Panel clock): a picture from the server with
+  a clock the reader itself changes every minute, without Wi-Fi. A new picture comes about every 30 minutes. When the server has not been
+  reached for 90 minutes a calmer picture with the last known weather takes its place. The time disappears at 10% battery.
+- Asleep in Panels, awake in Panels. Holding Back while waking goes Home.
+- Without `/plugins/panels/config.json` on the card, Panels only says what is missing. The connection is plain http with a key: for a home network, not the internet.
+
 ## Manga (`.xtc` / `.xtch`)
 Confirm in a manga opens a menu instead of only the chapter list: chapters, bookmarks, sleep screens, screenshot, Go to %, Go Home.
 - **Create sleep screen** saves the page in four grays to `/sleep/<series>/`, zoomed (at most 1.25x) until the white bars are gone. "Lighter" brings up dark art.
 - **Screenshots** of a manga page hold the whole page with its grays, in `/screenshots/<title>/`.
 - **Sleeping inside a manga** (Sleep Screen = Cover + Custom) shows its cover or a saved page of its series.
 
-## Home > Sleep pictures
+## Settings > Display > Sleep pictures
 Chooses what may appear when the reader falls asleep anywhere else. Files are never moved; the choices are in `/.crosspoint/sleep-pictures.txt`.
 - **Manga**: BMPs in `/sleep` named `<series> <number>.bmp` or `<series> v<number>.bmp` (`One Piece 1041.bmp`, `Berserk v36.bmp`) are grouped
   by series. Hold Select for the latest or first few, a range, or single ones.

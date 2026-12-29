@@ -1,5 +1,5 @@
 #pragma once
-// Local addition: Home > Sleep pictures. Chooses which covers, saved pages and ebook covers the sleep screen picks from.
+// Local addition: Settings > Display > Sleep pictures. Chooses which covers, saved pages and ebook covers the sleep screen picks from.
 
 #include <string>
 #include <vector>

@@ -23,7 +23,7 @@
 #include "components/icons/library.h"
 #include "components/icons/recent.h"
 #include "components/icons/settings2.h"
-#include "components/icons/sleepPictures.h"
+#include "components/icons/panels.h"
 #include "components/icons/transfer.h"
 #include "components/icons/wifi.h"
 #include "fontIds.h"
@@ -50,8 +50,8 @@ const uint8_t* iconForName(UIIcon icon) {
       return TransferIcon;
     case UIIcon::Library:
       return LibraryIcon;
-    case UIIcon::Image:
-      return SleepPicturesIcon;
+    case UIIcon::Panels:
+      return PanelsIcon;
     case UIIcon::Plugins:
       return BlocksIcon;
     case UIIcon::Wifi:

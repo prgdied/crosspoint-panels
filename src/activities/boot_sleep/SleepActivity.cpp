@@ -31,6 +31,7 @@
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "util/MangaPage.h"
+#include "util/PanelStore.h"
 #include "util/SleepPictureStore.h"
 #include "images/Logo120.h"
 #include "images/MoonIcon.h"
@@ -768,6 +769,35 @@ void releaseSdFontCachesForDecode(const GfxRenderer& renderer) {
 }  // namespace
 
 bool SleepActivity::pictureShown = false;
+int SleepActivity::panelMinute = -1;
+bool SleepActivity::panelFirst = false;
+int SleepActivity::panelPicture = -1;
+uint32_t SleepActivity::panelChangeAt = 0;
+bool SleepActivity::panelWithTime = true;
+
+bool SleepActivity::showPanel(const bool withTime) const {
+  panelMinute = -1;
+  time_t utc = 0;
+  struct tm now = {};
+  const bool known = panels::localNow(utc, now);
+  const bool clock = withTime && known;
+  {
+    panels::Pack pack;
+    const auto picture =
+        panels::loadSleep(known ? static_cast<uint32_t>(utc) : 0, now.tm_hour * 60 + now.tm_min, pack, panelChangeAt);
+    panelPicture = static_cast<int>(picture);
+    if (picture == panels::Picture::None) return false;
+    const int minute = clock && pack.clock.present ? now.tm_hour * 60 + now.tm_min : -1;
+    const size_t size = pack.burn(minute, panels::hours24(), clock ? panels::dateKey(now) : "");
+    HalFile file;
+    if (size == 0 || !Storage.openFileForWrite("SLP", panels::SLEEP_NOW_FILE, file)) return false;
+    if (file.write(pack.file.data(), size) != size || !file.close()) return false;
+    panelMinute = minute;
+  }
+  if (renderCustomSleepBmp(panels::SLEEP_NOW_FILE)) return true;
+  panelMinute = -1;
+  return false;
+}
 bool (*SleepActivity::wakeRequested)() = nullptr;
 
 void SleepActivity::showNextPicture() const {
@@ -777,6 +807,14 @@ void SleepActivity::showNextPicture() const {
 
 void SleepActivity::onEnter() {
   Activity::onEnter();
+
+  if (panelFirst) {
+    display.setInverted(false);
+    GUI.drawPopup(renderer, tr(STR_ENTERING_SLEEP));
+    if (gpio.isUsbConnected()) display.refreshVcom();
+    if (showPanel(panelWithTime)) return;
+    // Without a usable picture: like any other sleep.
+  }
 
   const bool renderQuickResume =
       SETTINGS.sleepScreen == CrossPointSettings::SLEEP_SCREEN_MODE::QUICK_RESUME ||
@@ -840,6 +878,9 @@ void SleepActivity::onEnter() {
       return renderBlankSleepScreen();
     case (CrossPointSettings::SLEEP_SCREEN_MODE::CUSTOM):
       return renderCustomSleepScreen();
+    case (CrossPointSettings::SLEEP_SCREEN_MODE::PANEL):
+      if (!showPanel(panelWithTime)) renderDefaultSleepScreen();
+      return;
     case (CrossPointSettings::SLEEP_SCREEN_MODE::COVER):
       return renderCoverSleepScreen();
     case (CrossPointSettings::SLEEP_SCREEN_MODE::COVER_CUSTOM):
