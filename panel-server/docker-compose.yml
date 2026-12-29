@@ -1,0 +1,25 @@
+# Draws the pages of Home > Panels and the panel clock, and passes button presses on to Home Assistant.
+# Plain http: for the home network only. Settings are in .env (see .env.example).
+services:
+  panel-server:
+    build: .
+    container_name: panel-server
+    user: "1000:1000"               # must be able to write ./data
+    command: ["python", "-u", "/app/server.py"]
+    env_file: .env
+    environment: { PYTHONDONTWRITEBYTECODE: "1" }
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    volumes:
+      - .:/app:ro
+      - ./data:/data
+    ports: ["8093:8093"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8093/health"]
+      interval: 60s
+      timeout: 5s
+      retries: 3

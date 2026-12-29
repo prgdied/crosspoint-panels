@@ -1,0 +1,26 @@
+{
+  "lights": [
+    {"id": "light.couch_lamp", "name": "Couch lamp", "icon": "floor-lamp"},
+    {"id": "light.kitchen", "name": "Kitchen", "icon": "ceiling-light"},
+    {"id": "light.bedroom_lamp", "name": "Bedroom lamp", "icon": "lamp"},
+    {"id": "switch.string_lights", "name": "String lights", "icon": "string-lights"}
+  ],
+  "weather": "weather.home",
+  "calendars": ["calendar.family"],
+  "indoor": "sensor.indoor_temperature",
+  "humidity": "sensor.indoor_humidity",
+  "power": "sensor.total_power",
+  "vacuum": "vacuum.robot",
+  "vacuum_sensors": "sensor.robot_",
+  "vacuum_mode": {"entity": "select.robot_cleaning_mode", "vacuum": "sweeping", "mop": "mopping_after_sweeping"},
+  "vacuum_last": "input_datetime.vacuum_last_cleaned",
+  "rooms": [
+    {"id": 1, "name": "Living room", "icon": "sofa"},
+    {"id": 2, "name": "Kitchen", "icon": "silverware-fork-knife"},
+    {"id": 3, "name": "Bedroom", "icon": "bed"}
+  ],
+  "lists": [
+    {"id": "todo.shopping_list", "name": "Shopping"},
+    {"id": "todo.to_do", "name": "To-do"}
+  ]
+}
