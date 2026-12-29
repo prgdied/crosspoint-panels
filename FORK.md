@@ -5,7 +5,7 @@ This is an unofficial fork: please don't report problems with it to the CrossPoi
 
 ## Home > Panels
 Shows pages from a server on your own network and tells it which item was pressed. The firmware knows nothing about what is on them.
-[`panel-server/`](panel-server) is such a server for Home Assistant: overview, lights, vacuum, weather, lists, TV remote.
+[`panel-server/`](panel-server) is such a server for Home Assistant: overview, lights, vacuum, weather, lists, TV remote. [How to set it up](panel-server/README.md#set-up).
 - Side buttons move, the front Left and Right buttons change the page, Confirm does it, Back leaves. A page can take all buttons for itself (TV remote).
 - Buttons, network and the slow screen run side by side: a press goes out at once, the screen paints only the newest state.
 - **Panel clock** (falling asleep in Panels, or everywhere with Settings > Display > Sleep Screen = Panel clock): a picture from the server with

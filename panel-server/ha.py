@@ -71,9 +71,9 @@ def lights():
 
 
 def switch(eid, on):
-    """Only what is listed in entities.json can be switched. "all" on = the lamps, "all" off = everything."""
+    """Only what is listed in entities.json can be switched. "all" is every one of them."""
     ids = [l["id"] for l in CFG["lights"]]
-    targets = [i for i in ids if i.startswith("light.") or not on] if eid == "all" else [eid] if eid in ids else []
+    targets = ids if eid == "all" else [eid] if eid in ids else []
     if SAMPLE:
         for i in targets: sample_on[i] = 100 if on else 0
         return
