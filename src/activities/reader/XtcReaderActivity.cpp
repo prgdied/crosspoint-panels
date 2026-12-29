@@ -9,12 +9,18 @@
 #include <algorithm>
 
 #include "CrossPointSettings.h"
+#include "EpubReaderPercentSelectionActivity.h"
 #include "ProgressFile.h"
 #include "ReaderActivity.h"
 #include "ReaderUtils.h"
+#include "XtcReaderBookmarksActivity.h"
 #include "XtcReaderChapterSelectionActivity.h"
+#include "XtcReaderMenuActivity.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
+#include "util/MangaPage.h"
+#include "util/SleepPictureStore.h"
+#include "util/ScreenshotUtil.h"
 
 bool XtcReaderActivity::loadBook() {
   auto loadedXtc = makeUniqueNoThrow<Xtc>(bookPath, "/.crosspoint");
@@ -29,6 +35,7 @@ bool XtcReaderActivity::loadBook() {
   xtc = std::move(loadedXtc);
   xtc->setupCacheDir();
   loadProgress();
+  bookmarks.load(*xtc);
   return true;
 }
 
@@ -44,16 +51,184 @@ void XtcReaderActivity::openChapterSelection() {
   }
 }
 
+void XtcReaderActivity::openMenu() {
+  using Action = XtcReaderMenuActivity::Action;
+  XtcReaderMenuActivity::Page page{};
+  page.count = static_cast<int>(xtc->getPageCount());
+  page.number = std::min(static_cast<int>(currentPage) + 1, page.count);
+  page.isPage = !isAtEndOfBook();
+  page.hasChapters = xtc->hasChapters() && !xtc->getChapters().empty();
+  page.hasBookmarks = bookmarks.any();
+  page.bookmarked = page.isPage && bookmarks.has(currentPage);
+  page.sleepSaved = page.isPage && Storage.exists(sleepScreenPath(false).c_str());
+  page.sleepSavedLight = page.isPage && Storage.exists(sleepScreenPath(true).c_str());
+  startActivityForResult(std::make_unique<XtcReaderMenuActivity>(renderer, mappedInput, xtc->getTitle(), page),
+                         [this](const ActivityResult& result) {
+                           if (result.isCancelled) return;
+                           switch (static_cast<Action>(std::get<MenuResult>(result.data).action)) {
+                             case Action::Chapters:
+                               openChapterSelection();
+                               break;
+                             case Action::ToggleBookmark:
+                               toggleBookmark();
+                               break;
+                             case Action::Bookmarks:
+                               openBookmarks();
+                               break;
+                             case Action::SleepScreen:
+                               saveSleepScreen(false);
+                               break;
+                             case Action::SleepScreenLight:
+                               saveSleepScreen(true);
+                               break;
+                             case Action::RemoveSleepScreen:
+                               removeSleepScreen();
+                               break;
+                             case Action::Screenshot: {
+                               char path[256];
+                               ScreenshotUtil::buildFilename(getScreenshotInfo(), path, sizeof(path));
+                               RenderLock lock;
+                               savePageAndNotify(path, "Screenshot saved");
+                               break;
+                             }
+                             case Action::Percent:
+                               openPercentSelection();
+                               break;
+                             case Action::Home:
+                               onGoHome();
+                               break;
+                           }
+                         });
+}
+
+void XtcReaderActivity::openBookmarks() {
+  startActivityForResult(
+      std::make_unique<XtcReaderBookmarksActivity>(renderer, mappedInput, bookmarks, currentPage, xtc->getPageCount()),
+      [this](const ActivityResult& result) {
+        if (result.isCancelled) {
+          openMenu();
+        } else {
+          currentPage = std::get<PageResult>(result.data).page;
+          requestUpdate();
+        }
+      });
+}
+
+void XtcReaderActivity::toggleBookmark() {
+  RenderLock lock;
+  const bool removing = bookmarks.has(currentPage);
+  const bool ok = bookmarks.toggle(*xtc, currentPage);
+  notify(!ok ? "Could not save the bookmark" : removing ? tr(STR_BOOKMARK_REMOVED) : tr(STR_BOOKMARK_ADDED));
+}
+
+void XtcReaderActivity::saveSleepScreen(const bool light) {
+  forgetSleepQueue();  // so it can come up right away
+  RenderLock lock;
+  const std::string path = sleepScreenPath(light);
+  savePageAndNotify(path, light ? "Lighter sleep screen saved" : "Sleep screen saved",
+                    light ? SaveAs::LighterFullScreen : SaveAs::FullScreen);
+  // One picture per page: the new one replaces the other kind, once it is really there.
+  const std::string other = sleepScreenPath(!light);
+  if (Storage.exists(path.c_str()) && Storage.exists(other.c_str())) Storage.remove(other.c_str());
+}
+
+void XtcReaderActivity::removeSleepScreen() {
+  RenderLock lock;
+  bool ok = true;
+  for (const bool light : {false, true}) {
+    const std::string path = sleepScreenPath(light);
+    if (Storage.exists(path.c_str())) ok = Storage.remove(path.c_str()) && ok;
+  }
+  notify(ok ? "Sleep screen removed" : "Could not remove it");
+}
+
+void XtcReaderActivity::openPercentSelection() {
+  const uint32_t pageCount = xtc->getPageCount();
+  const int percent = pageCount > 0 ? static_cast<int>(std::min(currentPage, pageCount) * 100 / pageCount) : 0;
+  startActivityForResult(std::make_unique<EpubReaderPercentSelectionActivity>(renderer, mappedInput, percent),
+                         [this, pageCount](const ActivityResult& result) {
+                           if (result.isCancelled) {
+                             openMenu();
+                           } else if (pageCount > 0) {
+                             const uint32_t target = std::get<PercentResult>(result.data).percent * pageCount / 100;
+                             currentPage = std::min(target, pageCount - 1);
+                             requestUpdate();
+                           }
+                         });
+}
+
+std::string XtcReaderActivity::sleepScreenPath(const bool light) {
+  // Named after the page, so it is found again and never saved twice. A whole series in one book gets new chapters,
+  // which moves its page numbers: there the page is counted from its chapter.
+  const std::string title = mangapage::cleanName(xtc->getTitle());
+  const std::string series = mangapage::seriesName(xtc->getTitle());
+  const auto* chapter = title == series ? MangaBookmarks::chapterAt(*xtc, currentPage) : nullptr;
+  char page[24];
+  snprintf(page, sizeof(page), chapter ? " p%03lu%s.bmp" : " p%04lu%s.bmp",
+           static_cast<unsigned long>(currentPage - (chapter ? chapter->startPage : 0) + 1), light ? " light" : "");
+  return "/sleep/" + series + "/" + title + (chapter ? " " + mangapage::cleanName(chapter->name) : "") + page;
+}
+
+bool XtcReaderActivity::savePageAs(const std::string& path, const SaveAs how) {
+  if (!xtc || isAtEndOfBook()) return false;
+  const uint16_t width = xtc->getPageWidth();
+  const uint16_t height = xtc->getPageHeight();
+  const uint8_t bitDepth = xtc->getBitDepth();
+  const size_t pageSize = mangapage::pageBytes(width, height, bitDepth);
+  auto buffer = makeUniqueNoThrow<uint8_t[]>(pageSize + mangapage::filledScratch(width));
+  if (!buffer) {
+    LOG_ERR("XTR", "OOM: saving page");
+    return false;
+  }
+  if (xtc->loadPage(currentPage, buffer.get(), pageSize) == 0) return false;
+
+  const std::string dir = path.substr(0, path.find_last_of('/'));
+  if (!Storage.exists(dir.c_str()) && !Storage.mkdir(dir.c_str())) return false;
+  HalFile file;
+  if (!Storage.openFileForWrite("XTR", path, file)) return false;
+  uint8_t* scratch = buffer.get() + pageSize;  // pageSize is even, so this is aligned for the 16-bit rows
+  bool ok = how == SaveAs::Page ? mangapage::writeBmp(file, buffer.get(), width, height, bitDepth, scratch)
+                                : mangapage::writeFilledBmp(file, buffer.get(), width, height, bitDepth, scratch,
+                                                            how == SaveAs::LighterFullScreen);
+  ok = file.close() && ok;
+  if (!ok) Storage.remove(path.c_str());
+  return ok;
+}
+
+void XtcReaderActivity::savePageAndNotify(const std::string& path, const char* savedMessage, const SaveAs how) {
+  const bool ok = savePageAs(path, how);
+  if (!ok) LOG_ERR("XTR", "Failed to save page as %s", path.c_str());
+  notify(ok ? savedMessage : "Could not save the page");
+}
+
+void XtcReaderActivity::notify(const char* text) {
+  message = text;
+  messageShown.store(false);
+  requestUpdate();
+}
+
+bool XtcReaderActivity::saveOwnScreenshot(const char* path) {
+  // 1-bit pages lose nothing in the ordinary framebuffer copy, which also has the status bar.
+  if (!xtc || xtc->getBitDepth() != 2 || isAtEndOfBook()) return false;
+  savePageAndNotify(path, "Screenshot saved");
+  return true;
+}
+
 bool XtcReaderActivity::handleFormatInput() {
   if (!xtc) {
     return false;
   }
 
-  // Enter chapter selection activity on Confirm release or touch menu gesture
+  if (messageShown.load() && millis() - messageTime.load() >= ReaderUtils::BOOKMARK_MESSAGE_DURATION_MS) {
+    messageShown.store(false);
+    requestUpdate();  // the page again, without the popup
+  }
+
+  // Open the reader menu on Confirm release or touch menu gesture
   const bool touchMenu = ReaderUtils::isTouchMenuGesture(renderer, mappedInput);
   if (mappedInput.wasReleased(MappedInputManager::Button::Confirm) || touchMenu) {
-    if (touchMenu && xtc->hasChapters() && !xtc->getChapters().empty()) haptic_feedback::touchAction();
-    openChapterSelection();
+    if (touchMenu) haptic_feedback::touchAction();
+    openMenu();
     return true;
   }
   return false;
@@ -68,6 +243,14 @@ void XtcReaderActivity::renderBook() {
 
   renderPage();
   saveProgress();
+  if (message) {
+    GUI.drawPopup(renderer, message);
+    message = nullptr;
+    messageTime.store(millis());
+    messageShown.store(true);
+  } else {
+    messageShown.store(false);
+  }
 }
 
 XtcReaderActivity::StatusBarInfo XtcReaderActivity::getStatusBarInfo() const {

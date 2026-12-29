@@ -4,6 +4,7 @@
 #include <HalStorage.h>
 #include <I18n.h>
 
+#include "util/SleepPictureStore.h"
 #include "MappedInputManager.h"
 #include "SdCardFontSystem.h"
 #include "SilentRestart.h"
@@ -13,6 +14,7 @@ namespace fui = freeink::ui;
 
 void UsbDriveActivity::onEnter() {
   Activity::onEnter();
+  forgetSleepQueue();  // new pictures may arrive
   {
     RenderLock lock;
     sdFontSystem.releaseForStorage(renderer);

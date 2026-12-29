@@ -1,0 +1,66 @@
+#pragma once
+// Local addition: Home > Sleep pictures. Chooses which covers, saved pages and ebook covers the sleep screen picks from.
+
+#include <string>
+#include <vector>
+
+#include "activities/UiListActivity.h"
+#include "util/SleepPictures.h"
+
+class SleepPicturesActivity final : public UiListActivity {
+ public:
+  SleepPicturesActivity(GfxRenderer& renderer, MappedInputManager& mappedInput)
+      : UiListActivity("SleepPictures", renderer, mappedInput, true) {}
+  void onEnter() override;
+
+ private:
+  enum class Kind : uint8_t { Manga, Ebooks, Saved };
+  enum class Page : uint8_t { Main, List, Series, Count, Blocks, Pictures, Timer, SavedPage };  // List: the series of one kind
+  enum class Purpose : uint8_t { Choose, From, To };  // what picking a cover is for
+  enum class Row : uint8_t { All, None, Latest, First, Range, Choose };
+  struct Level {
+    Page page;
+    int selected;
+    size_t begin, end;
+  };
+
+  int listCount() const override;
+  void buildScreen(UiScreen& screen) override;
+  void activateIndex(int index) override;
+  void onRowLongPress(int index) override;
+  bool handleButtons() override;
+  void onBackButton() override;
+  const char* headerTitle() const override { return title.c_str(); }
+  void drawFooter() override;
+
+  void row(int index, freeink::ui::ListItem& item);
+  void open(Page page, int selected = 0);
+  void openPictures(size_t begin, size_t end);
+  void describePage();
+  void changed();
+  void pickCover(size_t picture);
+  void look(size_t picture);
+  void confirmEverything(bool on);
+  void toggleAll(Kind which);
+  void removeSavedPage();
+  size_t blockCount() const;
+
+  sleeppics::Pool manga, ebooks;
+  sleeppics::Pool& pool() { return kind == Kind::Ebooks ? ebooks : manga; }
+  const sleeppics::Pool& pool() const { return kind == Kind::Ebooks ? ebooks : manga; }
+  Kind kind = Kind::Manga;
+  std::vector<size_t> listed;  // the groups on the List page
+  size_t savedPage = 0;        // the picture on the SavedPage page
+  std::string unused;  // why the choices have no effect, if so
+  Page page = Page::Main;
+  std::vector<Level> back;
+  size_t group = 0;
+  size_t begin = 0, end = 0;  // pictures shown on the Blocks and Pictures pages
+  Purpose purpose = Purpose::Choose;
+  size_t from = 0;
+  sleeppics::Rule countRule = sleeppics::Rule::Last;
+  std::vector<uint32_t> counts;
+  std::vector<Row> seriesRows;
+  std::string title, hint;
+  std::string rowLabel, rowSubtitle;  // the row being drawn
+};

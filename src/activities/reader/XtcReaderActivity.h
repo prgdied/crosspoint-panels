@@ -2,9 +2,11 @@
 
 #include <Xtc.h>
 
+#include <atomic>
 #include <memory>
 #include <string>
 
+#include "MangaBookmarks.h"
 #include "ReaderActivity.h"
 
 class XtcReaderActivity final : public ReaderActivity {
@@ -20,6 +22,22 @@ class XtcReaderActivity final : public ReaderActivity {
 
   void renderPage();
   void openChapterSelection();
+  void openMenu();
+  void openPercentSelection();
+  void openBookmarks();
+  void toggleBookmark();
+  void saveSleepScreen(bool light);
+  void removeSleepScreen();
+  // Both need the RenderLock: they read the page through the book file the renderer uses.
+  enum class SaveAs { Page, FullScreen, LighterFullScreen };
+  bool savePageAs(const std::string& path, SaveAs how);
+  void savePageAndNotify(const std::string& path, const char* savedMessage, SaveAs how = SaveAs::Page);
+  void notify(const char* text);
+  std::string sleepScreenPath(bool light);
+  MangaBookmarks bookmarks;
+  const char* message = nullptr;  // popup over the page, guarded by the RenderLock
+  std::atomic<bool> messageShown{false};
+  std::atomic<unsigned long> messageTime{0};
   void renderStatusBarOverlay(GfxRenderer& renderer, StatusBarOverlayPosition position) const;
   StatusBarInfo getStatusBarInfo() const;
   void saveProgress() const;
@@ -45,4 +63,5 @@ class XtcReaderActivity final : public ReaderActivity {
   void onReturnFromEndOfBook() override;
 
   ScreenshotInfo getScreenshotInfo() const override;
+  bool saveOwnScreenshot(const char* path) override;
 };

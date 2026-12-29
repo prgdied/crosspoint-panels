@@ -8,7 +8,7 @@
 
 class BmpViewerActivity final : public Activity {
  public:
-  BmpViewerActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, std::string filePath);
+  BmpViewerActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, std::string filePath, bool lookOnly = false);
 
   void onEnter() override;
   void onExit() override;
@@ -24,4 +24,5 @@ class BmpViewerActivity final : public Activity {
   std::string filePath;
   std::vector<std::string> siblingImages;
   int currentImageIndex = -1;
+  const bool lookOnly;  // local addition: just the picture, any button goes back to the screen that opened it
 };

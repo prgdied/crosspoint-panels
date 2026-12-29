@@ -262,6 +262,7 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   uint8_t screenInverted = 0;
   // Sleep screen cover mode settings
   uint8_t sleepScreenCoverMode = FIT;
+  uint8_t sleepRotate = 0;  // local addition: place in SLEEP_ROTATE_SECONDS, set in Sleep pictures
   // Sleep screen cover filter
   uint8_t sleepScreenCoverFilter = NO_FILTER;
   // Status bar settings

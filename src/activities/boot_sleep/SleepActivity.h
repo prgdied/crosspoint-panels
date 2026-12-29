@@ -11,6 +11,9 @@ class SleepActivity final : public Activity {
   explicit SleepActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, bool fromTimeout = false)
       : Activity("Sleep", renderer, mappedInput), fromTimeout(fromTimeout) {}
   void onEnter() override;
+  void showNextPicture() const;         // "Change while asleep": only the picture, no messages
+  static bool pictureShown;             // the screen shows one of the "Sleep pictures"
+  static bool (*wakeRequested)();       // the power button was pressed again while falling asleep
 
  private:
   void renderDefaultSleepScreen() const;

@@ -23,12 +23,15 @@
 #include <functional>
 #include <limits>
 #include <string>
+#include <vector>
 
 #include "CrossPointSettings.h"
 #include "CrossPointState.h"
 #include "activities/reader/ReaderUtils.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
+#include "util/MangaPage.h"
+#include "util/SleepPictureStore.h"
 #include "images/Logo120.h"
 #include "images/MoonIcon.h"
 
@@ -694,6 +697,38 @@ bool selectRandomSleepFile(const char* firstDirPath, const char* secondDirPath, 
   return !selectedPath.empty();
 }
 
+// Sleeping inside a manga: one of the pages saved with "Create sleep screen" for its series, or "" for the cover. All of
+// them are equally likely; the one shown last time is skipped.
+std::string pickMangaSleepPage(const Xtc& xtc) {
+  const std::string dirPath = "/sleep/" + mangapage::seriesName(xtc.getTitle());
+  auto name = makeUniqueNoThrow<char[]>(MAX_SLEEP_FILE_NAME_LEN);
+  if (!name) return "";
+  std::vector<std::string> pages = {""};  // "" = the cover
+  {
+    auto dir = Storage.open(dirPath.c_str());
+    if (!dir || !dir.isDirectory()) return "";
+    while (pages.size() < 500) {
+      auto file = findNextSleepCandidate(dir, SleepRecentKind::Standard, name.get());
+      if (!file) break;
+      if (isValidSleepCandidate(file, name.get())) pages.emplace_back(name.get());
+    }
+  }
+  if (pages.size() < 2) return "";
+
+  const std::string lastPath = xtc.getCachePath() + "/last_sleep.txt";
+  std::string last;
+  if (Storage.exists(lastPath.c_str()) && Storage.readFileToString("SLP", lastPath, MAX_SLEEP_FILE_NAME_LEN, last)) {
+    // The cover is stored as "-", so an unreadable or missing file excludes nothing.
+    if (last == "-") last.clear();
+    const auto shown = std::find(pages.begin(), pages.end(), last);
+    if (shown != pages.end()) pages.erase(shown);
+  }
+  const std::string pick = pages[random(static_cast<long>(pages.size()))];
+  xtc.setupCacheDir();
+  Storage.writeFile(lastPath.c_str(), pick.empty() ? "-" : pick.c_str());
+  return pick.empty() ? "" : dirPath + "/" + pick;
+}
+
 bool drawSleepPopupPreservingFrame(GfxRenderer& renderer) {
   const auto& metrics = UITheme::getInstance().getMetrics();
   const int frameThickness = metrics.popupFrameThickness;
@@ -731,6 +766,14 @@ void releaseSdFontCachesForDecode(const GfxRenderer& renderer) {
 }
 
 }  // namespace
+
+bool SleepActivity::pictureShown = false;
+bool (*SleepActivity::wakeRequested)() = nullptr;
+
+void SleepActivity::showNextPicture() const {
+  display.setInverted(false);
+  renderCustomSleepScreen();
+}
 
 void SleepActivity::onEnter() {
   Activity::onEnter();
@@ -865,12 +908,46 @@ void SleepActivity::renderCustomSleepScreen() const {
   // /sleep.bmp on the SD root takes priority over both custom sleep directories.
   if (renderCustomSleepBmp("/sleep.bmp")) return;
 
-  std::string selectedPath;
-  selectRandomSleepFile("/.sleep", "/sleep", SleepRecentKind::Standard, selectedPath);
-  if (!selectedPath.empty()) {
-    delay(100);
-    if (renderCustomSleepBmp(selectedPath)) return;
+  // One of the pictures and ebook covers that are on in "Sleep pictures", all equally likely every time, so the same one
+  // can come twice in a row. They are picked 100 at a time, so this shows at once.
+  const bool crop = SETTINGS.sleepScreenCoverMode == CrossPointSettings::SLEEP_SCREEN_COVER_MODE::CROP;
+  const auto coverOf = [&](const std::string& book) { return sleepBookCover(book, crop, useOriginalCoverThresholds(renderer)); };
+  const auto draw = [&](const std::string& path) {
+    if (path.empty()) return false;
+    if (!FsHelpers::hasEpubExtension(path)) return renderCustomSleepBmp(path);
+    const std::string cover = coverOf(path);
+    HalFile file;
+    if (cover.empty() || !Storage.openFileForRead("SLP", cover, file)) return false;
+    Bitmap bitmap(file);
+    if (bitmap.parseHeaders() != BmpReaderError::Ok) return false;
+    renderBitmapSleepScreen(bitmap);
+    return true;
+  };
+
+  constexpr size_t REFILL_AT = 10;
+  size_t left = 0;
+  bool shown = false;
+  do {  // a file can be gone or damaged, a book can have no cover
+    shown = draw(takeFromSleepQueue(left));
+  } while (!shown && left > 0);
+  if (shown && left > REFILL_AT) {
+    pictureShown = true;
+    return;
   }
+
+  sleeppics::Pool manga, ebooks;
+  // With a picture on screen the button may interrupt this: there are a few left for next time.
+  if (!loadSleepPictures(manga, ebooks, shown ? wakeRequested : nullptr)) {
+    pictureShown = shown;
+    if (shown) return;
+  }
+  for (int attempt = 0; attempt < 5 && !shown; ++attempt) {
+    const std::string path = pickSleepPicture(manga, ebooks);
+    if (path.empty()) break;
+    shown = draw(path);
+  }
+  pictureShown = shown;
+  if (shown) return fillSleepQueue(manga, ebooks);
 
   renderDefaultSleepScreen();
 }
@@ -1131,6 +1208,11 @@ void SleepActivity::renderCoverSleepScreen() const {
     if (!lastXtc.load()) {
       LOG_ERR("SLP", "Failed to load last XTC");
       return (this->*renderNoCoverSleepScreen)();
+    }
+
+    if (SETTINGS.sleepScreen == CrossPointSettings::SLEEP_SCREEN_MODE::COVER_CUSTOM) {
+      const std::string page = pickMangaSleepPage(lastXtc);
+      if (!page.empty() && renderCustomSleepBmp(page)) return;
     }
 
     if (!lastXtc.generateCoverBmp()) {

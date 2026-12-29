@@ -28,7 +28,10 @@
 #warning "share_builtin_tables.py did not run; built-in fonts are unpacked and use more flash"
 #include <builtinFonts/all.h>
 #endif
+#include <driver/gpio.h>
 #include <esp_heap_caps.h>
+#include <esp_sleep.h>
+#include <esp_timer.h>
 #include <esp_wifi.h>
 #include <time.h>
 
@@ -63,6 +66,8 @@
 #include "util/ButtonNavigator.h"
 #include "util/PluginEvents.h"
 #include "util/ScreenshotUtil.h"
+#include "activities/boot_sleep/SleepActivity.h"
+#include "util/SleepPictureStore.h"
 #include "util/SlideSwitch.h"
 #include "util/TaskWatchdog.h"
 #include "util/Timezones.h"
@@ -148,6 +153,7 @@ constexpr uint32_t SILENT_REBOOT_TARGET_JOIN_NETWORK = 3;
 constexpr uint32_t SILENT_REBOOT_TARGET_MAX = SILENT_REBOOT_TARGET_JOIN_NETWORK;
 constexpr uint32_t SILENT_REBOOT_LIGHT_ON = 1U << 0;
 constexpr uint32_t SILENT_REBOOT_SUPPRESS_POWER = 1U << 1;
+constexpr uint32_t SILENT_REBOOT_OVER_PICTURE = 1U << 2;  // a sleep picture is on screen: clean it off
 
 // How the device is coming back to life, resolved once at boot. Both resume
 // flows suppress the splash and leave the panel holding its pre-boot frame; a
@@ -189,6 +195,50 @@ static void armSilentReboot(const uint32_t target) {
   silentRebootPayload = Frontlight.isOn() ? SILENT_REBOOT_LIGHT_ON : 0;
   if (mappedInputManager.suppressPowerAfterRestart()) silentRebootPayload |= SILENT_REBOOT_SUPPRESS_POWER;
   silentRebootMagic = SILENT_REBOOT_MAGIC;
+}
+
+// --- local addition: waking while the X4 is still busy falling asleep, and "Change while asleep" ---
+
+// Going to sleep takes a few seconds and nothing polls the buttons meanwhile, so an interrupt notes a new press.
+static volatile bool powerPressedAgain = false;
+static volatile uint32_t powerEdgeAt = 0;
+static bool wakeAsked() { return powerPressedAgain; }
+
+static void IRAM_ATTR onPowerEdge() {
+  const uint32_t now = static_cast<uint32_t>(esp_timer_get_time() / 1000);
+  const bool down = (gpio_get_level(static_cast<gpio_num_t>(BoardConfig::ACTIVE.input.power)) != 0) ==
+                    BoardConfig::ACTIVE.input.powerActiveHigh;
+  if (down && now - powerEdgeAt > 60) powerPressedAgain = true;  // sooner is the bouncing of the press before
+  powerEdgeAt = now;
+}
+
+static void watchPowerButton() {
+  if (BoardConfig::ACTIVE.input.power < 0) return;
+  powerPressedAgain = false;
+  powerEdgeAt = static_cast<uint32_t>(esp_timer_get_time() / 1000);
+  SleepActivity::wakeRequested = wakeAsked;
+  attachInterrupt(digitalPinToInterrupt(BoardConfig::ACTIVE.input.power), onPowerEdge, CHANGE);
+}
+
+// The button was pressed again: start up instead of sleeping. A restart, because waking from sleep is one too.
+static void wakeInsteadOfSleeping() {
+  if (!powerPressedAgain) return;
+  const bool reader = APP_STATE.lastSleepFromReader && !APP_STATE.openEpubPath.empty();
+  APP_STATE.showBootScreen = true;
+  APP_STATE.saveToFile();
+  silentRebootTarget = reader ? SILENT_REBOOT_TARGET_READER : SILENT_REBOOT_TARGET_HOME;
+  silentRebootPayload = SILENT_REBOOT_SUPPRESS_POWER | SILENT_REBOOT_OVER_PICTURE;
+  if (SETTINGS.frontlightOn != 0 && SETTINGS.frontlightRestoreOnWake != 0) silentRebootPayload |= SILENT_REBOOT_LIGHT_ON;
+  silentRebootMagic = SILENT_REBOOT_MAGIC;
+  Storage.prepareForDeepSleep();
+  ESP.restart();
+}
+
+static void armSleepRotation() {
+  const uint32_t seconds = SETTINGS.sleepRotate < SLEEP_ROTATE_COUNT ? SLEEP_ROTATE_SECONDS[SETTINGS.sleepRotate] : 0;
+  if (seconds == 0 || !SleepActivity::pictureShown) return;
+  if (powerManager.getBatteryPercentage() <= 15 && !gpio.isUsbConnected()) return;  // keep some for reading
+  esp_sleep_enable_timer_wakeup(static_cast<uint64_t>(seconds) * 1000000ULL);
 }
 
 // Returns instead of rebooting when sleep supersedes the reboot; callers keep
@@ -594,6 +644,8 @@ void enterDeepSleep(bool fromTimeout = false) {
   HalPowerManager::Lock powerLock;  // Ensure we are at normal CPU frequency for sleep preparation
   APP_STATE.lastSleepFromReader = activityManager.isReaderActivity();
 
+  watchPowerButton();
+
   // Light off first: plugin delivery and Sync On Sleep below can hold the device
   // awake for a long time. SETTINGS.frontlightOn keeps the preference for wake.
   Frontlight.setOn(false);
@@ -643,6 +695,8 @@ void enterDeepSleep(bool fromTimeout = false) {
   const bool wakeOnHeldButton = false;
 #endif
 
+  if (!isQuickResumeSleep) wakeInsteadOfSleeping();
+  armSleepRotation();
   halTiltSensor.deepSleep();
   display.deepSleep();
   Storage.prepareForDeepSleep();
@@ -722,6 +776,7 @@ void setup() {
   const uint32_t snapshotTarget =
       (isSilentReboot && silentRebootTarget <= SILENT_REBOOT_TARGET_MAX) ? silentRebootTarget : 0;
   const bool silentRebootLightOn = isSilentReboot && (silentRebootPayload & SILENT_REBOOT_LIGHT_ON) != 0;
+  const bool wokeOverPicture = isSilentReboot && (silentRebootPayload & SILENT_REBOOT_OVER_PICTURE) != 0;
   const bool suppressRestartPower = isSilentReboot && (silentRebootPayload & SILENT_REBOOT_SUPPRESS_POWER) != 0;
   silentRebootMagic = 0;
   silentRebootTarget = 0;
@@ -798,6 +853,25 @@ void setup() {
   // Push the saved timezone's POSIX rule into the clock (migrating the legacy
   // UTC-offset setting on first boot after the update).
   timezones::applyToClock();
+
+  // "Change while asleep": only the timer woke the X4. Show the next picture and go back to sleep.
+  if (esp_reset_reason() == ESP_RST_DEEPSLEEP && esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_TIMER) {
+    watchPowerButton();
+    if (gpio.isPowerButtonPhysicallyPressed()) powerPressedAgain = true;
+    setupDisplayAndFonts(true);
+    {
+      RenderLock lock;
+      SleepActivity(renderer, mappedInputManager).showNextPicture();
+    }
+    wakeInsteadOfSleeping();
+    armSleepRotation();
+    halTiltSensor.deepSleep();
+    display.deepSleep();
+    Storage.prepareForDeepSleep();
+    powerManager.startDeepSleep(gpio);
+    return;
+  }
+
   RECENT_BOOKS.loadFromFile();
   I18N.setLanguage(static_cast<Language>(SETTINGS.language));
   KOREADER_STORE.loadFromFile();
@@ -958,7 +1032,7 @@ void setup() {
     // target == home (or reader with no open book): land on home — don't fall
     // through to the sleep-wake "resume reader" logic, which fires on stale
     // openEpubPath + lastSleepFromReader from a prior session.
-    activityManager.goHome();
+    activityManager.goHome(HomeMenuItem::NONE, wokeOverPicture);
   } else if (APP_STATE.openEpubPath.empty() || !APP_STATE.lastSleepFromReader ||
              (!isSharedBackPower && mappedInputManager.isPressed(MappedInputManager::Button::Back)) ||
              APP_STATE.readerActivityLoadCount > 0) {
@@ -989,7 +1063,7 @@ void setup() {
   }
 
   mappedInputManager.beginPowerInput(!isSilentReboot || suppressRestartPower, mappedInputManager.isPowerHeld());
-  allowSleepAt = millis() + (isSilentReboot ? 0 : 2000);
+  allowSleepAt = millis() + (isSilentReboot ? 0 : 500);
 }
 
 #ifdef CROSSPOINT_SERIAL_TEST_HOOKS

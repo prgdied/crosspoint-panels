@@ -937,7 +937,30 @@ bool Epub::generateCoverBmp(bool cropped, bool originalThresholds) const {
     return false;
   }
 
-  const auto coverImageHref = bookMetadataCache->coreMetadata.coverItemHref;
+  return generateCoverBmpForCover(cropped, originalThresholds, bookMetadataCache->coreMetadata.coverItemHref);
+}
+
+bool Epub::generateCoverBmpFromSource(const bool cropped, const bool originalThresholds) {
+  if (Storage.exists(getCoverBmpPath(cropped, originalThresholds).c_str())) return true;
+  // The same steps as generateThumbBmpFromSource().
+  auto metadata = makeUniqueNoThrow<BookMetadataCache::BookMetadata>();
+  auto zip = makeUniqueNoThrow<ZipFile>(filepath);
+  if (!metadata || !zip) {
+    LOG_ERR("EBP", "OOM: cover metadata");
+    return false;
+  }
+  if (!zip->open() || !parseContentOpf(*metadata, /*writeSpineEntries=*/false, /*metadataOnly=*/false, zip.get(),
+                                       /*normalizeLookup=*/false)) {
+    return false;
+  }
+  zip.reset();
+  if (!decryptor && !openProtection()) return false;
+  setupCacheDir();
+  return generateCoverBmpForCover(cropped, originalThresholds, metadata->coverItemHref);
+}
+
+bool Epub::generateCoverBmpForCover(const bool cropped, const bool originalThresholds,
+                                    const std::string& coverImageHref) const {
   if (coverImageHref.empty()) {
     LOG_ERR("EBP", "No known cover image");
     return false;

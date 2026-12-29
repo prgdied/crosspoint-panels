@@ -55,6 +55,8 @@ class Activity {
   virtual bool isHomeActivity() const { return false; }
   virtual bool handleHomeGesture() { return false; }
   virtual ScreenshotInfo getScreenshotInfo() const { return {}; }
+  // Saves a screenshot itself (and says so on screen) instead of the framebuffer copy. Called with the RenderLock held.
+  virtual bool saveOwnScreenshot(const char* /*path*/) { return false; }
 
   // Start a new activity without destroying the current one
   // Note: requestUpdate() will be invoked automatically once resultHandler finishes
