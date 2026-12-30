@@ -23,7 +23,7 @@ def act(what):
         rooms = sorted(pages.chosen & {r["id"] for r in ha.CFG["rooms"]}); pages.chosen.clear(); pages.started = time.time()
         threading.Thread(target=ha.clean, args=(rooms, arg == "mop"), daemon=True).start()
     elif kind == "vacuum" and arg in ("pause", "start", "return_to_base"): ha.vacuum_do(arg); pages.started = 0
-    elif kind == "list" and arg.isdigit(): pages.current.update(n=int(arg) % len(ha.CFG["lists"]), page=0)
+    elif kind == "list" and arg.isdigit(): pages.current.update(n=int(arg) % max(1, len(ha.CFG["lists"])), page=0)
     elif kind == "more": pages.current["page"] += 1
     elif kind == "tick": eid, _, uid = arg.partition("|"); ha.tick(eid, uid)
     elif kind == "calm": settings.save(calm=not settings.load()["calm"])
@@ -67,8 +67,7 @@ class Handler(BaseHTTPRequestHandler):
                     if post and q.get("act"):
                         to = act(q["act"])
                         if to: name, sel = to, 0
-                    f = pages.PAGES[name]
-                    body = (f(sel, self.headers.get("X-Panel-Sleep") != "0") if name == "sleep" else f(sel)).bytes()
+                    body = pages.page(name, sel, self.headers.get("X-Panel-Sleep") != "0").bytes()
             except Exception: traceback.print_exc(); return self.send(500, b"failed", "text/plain")
         size = self.picture(body)
         print(time.strftime("%F %T"), "POST" if post else "GET", u.path, name if u.path == "/page" else "", q.get("act", "") if post else "", f"{size} bytes {time.time() - t0:.1f}s", flush=True)

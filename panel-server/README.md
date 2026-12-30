@@ -18,6 +18,7 @@ with Docker Compose, curl and openssl. It can be the one Home Assistant runs on.
    ```
    It asks for Home Assistant's address and the token, tries them, saves them in `.env` (readable only by you), starts the server and lists your devices.
 3. **Choose your devices.** Put the ones you want into `entities.json`, then `docker compose restart`. Only what is listed there can be switched.
+   Leave out or empty what you don't have (no `vacuum`, `"lists": []`, `"tv": false`): its tab disappears.
    `icon` is any name from [Material Design Icons](https://pictogrammers.com/library/mdi/). Room numbers are the segments of the vacuum.
    For the list again: `docker compose exec panel-server python /app/find_entities.py`
 4. **Connect the reader.** On the reader open File Transfer > Join a Network and keep it open. Then, with the address it shows:
@@ -42,7 +43,7 @@ Just looking around without Home Assistant: `cp .env.example .env`, fill in `PAN
 
 ## Good to know
 - **Vacuum**: written for the [dreame_vacuum](https://github.com/Tasshack/dreame-vacuum) integration. `vacuum_mode` is changed for "Vac + mop" and set back afterwards.
-- **TV remote**: needs the Android TV Remote integration; its remote is found by itself.
+- **TV remote**: needs the Android TV Remote integration and `"tv": true`; the remote is found by itself.
 - **Lights**: holding Confirm goes through 100, 60 and 30%. Pages show what was ordered until the lamp reports back, at most 4 seconds.
 - **Themes** of the sleep screen (moon tab): normal or Christmas, vertical or horizontal, calm. Kept in `data/settings.json`.
 - Temperatures are shown in whatever unit Home Assistant uses.

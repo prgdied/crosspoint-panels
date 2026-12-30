@@ -8,14 +8,22 @@ from pack import Pack, W, H
 
 TABS = (("home", "home-variant"), ("lights", "lightbulb"), ("vacuum", "robot-vacuum"), ("weather", "weather-partly-cloudy"),
         ("lists", "format-list-checks"), ("remote", "remote-tv"), ("sleep", "power-sleep"))
+
+
+def tabs():
+    """Only what is set up in entities.json gets a tab. Home and the sleep screen are always there."""
+    return [t for t in TABS if t[0] in ("home", "sleep") or ha.CFG.get("tv" if t[0] == "remote" else t[0])]
+
+
 chosen, current, started = set(), {"n": 0, "page": 0}, 0      # rooms ticked, the list on show, when a cleaning was asked for
 
 
 class Page(Draw):
     def __init__(self, name, ok, footer=None):
         super().__init__(Image.new("L", (W, H), P)); self.name, self.items, self.keys, self.check = name, [], None, 0      # check: seconds until the X4 looks again, 0 = no need
-        for k, (n, icon) in enumerate(TABS):       # the open tab: a thick line under it, like the workspaces on the desktop
-            x = k * 64 + 48
+        shown = tabs(); step = min(96, 384 // (len(shown) - 1))
+        for k, (n, icon) in enumerate(shown):       # the open tab: a thick line under it, like the workspaces on the desktop
+            x = k * step + 48
             self.icon(x, 40, icon, 38)
             if n == name: self.d.rounded_rectangle((x - 24, 65, x + 24, 72), 4, fill=K, corners=(True, True, False, False))
         self.d.line((0, 72, W, 72), fill=K, width=2); self.d.line((0, 752, W, 752), fill=K, width=2)
@@ -32,7 +40,7 @@ class Page(Draw):
         if on: self.d.ellipse((x - 7, y - 7, x + 7, y + 7), fill=K)
 
     def pack(self, sel=0):
-        names = [n for n, _ in TABS]; k = names.index(self.name)
+        names = [n for n, _ in tabs()]; k = names.index(self.name) if self.name in names else 0
         # light gray becomes dots, text stays sharp
         a = self.im.point(lambda v: 255 if v > 200 else v if 130 < v else 0)
         im = a.convert("1", dither=Image.FLOYDSTEINBERG).convert("L")
@@ -51,15 +59,15 @@ def home(sel=0):
         p.icon(72, 284, ha.ICON.get(w["now"], "weather-cloudy"), 92); n = p.text(136, 284, sleep.degrees(w["temp"]), 84, "Bold")
         p.text(456, 264, ha.WORDS.get(w["now"], w["now"].title()), 28, "Medium", K, "rm")
         if w["high"] is not None: p.text(456, 302, f"High {sleep.degrees(w['high'])}  Low {sleep.degrees(w['low'])}", 26, "Regular", K, "rm")
-    else: p.text(24, 284, "No weather right now", 30, "Regular")
+    elif ha.CFG["weather"]: p.text(24, 284, "No weather right now", 30, "Regular")
     on = sum(bool(v) for _, _, _, v, _ in s["lights"])
-    rows = [("lightbulb-on" if on else "lightbulb-outline", "Lights", f"{on} on" if on else "All off", "go:lights"),
-            ("power-sleep", "Sleep screen", settings.load()["style"].capitalize(), "go:sleep"),
-            ("robot-vacuum", "Vacuum", (s["vacuum"] or "No answer").replace("_", " ").capitalize(), "go:vacuum")]
+    rows = [("lightbulb-on" if on else "lightbulb-outline", "Lights", f"{on} on" if on else "All off", "go:lights")] if s["lights"] else []
+    rows += [("power-sleep", "Sleep screen", settings.load()["style"].capitalize(), "go:sleep")]
+    if ha.CFG.get("vacuum"): rows.append(("robot-vacuum", "Vacuum", (s["vacuum"] or "No answer").replace("_", " ").capitalize(), "go:vacuum"))
     if s["indoor"] is not None: rows.append(("home-thermometer-outline", "Indoors", sleep.degrees(s["indoor"]) + (f"  {round(s['humidity'])}%" if s["humidity"] is not None else ""), None))
     if s["event"]: rows.append(("calendar", s["event"][2], ha.day_name(s["event"][0], s["event"][1]), None))
     elif s["power"] is not None: rows.append(("flash", "Power now", f"{round(s['power'])} W", None))
-    y = 356
+    y = 356 if ha.CFG["weather"] else 236
     for icon, a, b, act in rows:
         p.icon(50, y + 34, icon, 42); n = p.text(446, y + 34, b, 30, "Bold", K, "rm"); p.text(92, y + 34, a, 32, "Medium", room=446 - 92 - n - 14)
         if act: p.item(12, y, 456, 66, act)
@@ -128,13 +136,14 @@ def vacuum(sel=0):
         if s != "returning": button(24, y + 20, 432, 84, "home-import-outline", "Send to dock", "vacuum:return_to_base")
         else: button(24, y + 20, 432, 84, "pause", "Stop here", "vacuum:pause")
         return p.pack(sel)
-    p.text(24, y + 16, "Rooms", 28, "Bold"); p.text(456, y + 16, f"{len(chosen)} chosen" if chosen else "Everywhere", 26, "Regular", K, "rm"); y += 42
+    if ha.CFG["rooms"]: p.text(24, y + 16, "Rooms", 28, "Bold"); p.text(456, y + 16, f"{len(chosen)} chosen" if chosen else "Everywhere", 26, "Regular", K, "rm"); y += 42
     for r in ha.CFG["rooms"]:
         on = r["id"] in chosen
         p.icon(50, y + 32, "checkbox-marked" if on else "checkbox-blank-outline", 38); p.text(90, y + 32, r["name"], 31, "Bold" if on else "Medium"); p.icon(436, y + 32, r["icon"], 36)
         p.item(12, y, 456, 64, f"room:{r['id']}"); y += 68
     if s in ("docked", "idle") and not starting:
-        button(24, y + 14, 210, 76, "play", "Vacuum", "clean:vacuum"); button(246, y + 14, 210, 76, "water", "Vac + mop", "clean:mop")
+        if ha.CFG["vacuum_mode"]: button(24, y + 14, 210, 76, "play", "Vacuum", "clean:vacuum"); button(246, y + 14, 210, 76, "water", "Vac + mop", "clean:mop")
+        else: button(24, y + 14, 432, 76, "play", "Vacuum", "clean:vacuum")
     elif s: button(24, y + 14, 432, 76, "home-import-outline", "Send to dock", "vacuum:return_to_base")
     return p.pack(sel)
 
@@ -205,6 +214,12 @@ def remote(sel=0):
         p.icon(410, y + 30, icon, 40); p.text(410, y + 66, hold, 21, "Regular", K, "mm"); y += 88
         if name != "Back": p.rule(y)
     return p.pack()
+
+
+def page(name, sel=0, used=True):
+    if name not in [n for n, _ in tabs()]:      # the reader may still remember a tab that is gone
+        p = Page(name, "Refresh"); p.text(240, 380, "Not set up", 34, "Bold", K, "mm"); p.text(240, 430, "It belongs in entities.json", 26, "Regular", K, "mm"); return p.pack()
+    return sleep_page(sel, used) if name == "sleep" else PAGES[name](sel)
 
 
 PAGES = {"home": home, "lights": lights, "vacuum": vacuum, "weather": weather, "lists": lists, "remote": remote, "sleep": sleep_page}

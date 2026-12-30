@@ -6,6 +6,8 @@ URL = os.environ.get("HA_URL", "http://homeassistant:8123").rstrip("/")
 TOKEN = os.environ.get("HA_TOKEN", "").strip()
 SAMPLE = not TOKEN
 CFG = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "entities.json")))
+for k in ("lights", "calendars", "rooms", "lists"): CFG.setdefault(k, [])     # everything may be left out
+for k in ("weather", "indoor", "humidity", "power", "vacuum", "vacuum_sensors", "vacuum_mode", "vacuum_last", "tv"): CFG.setdefault(k, None)
 sample_on = {"light.couch_lamp": 80, "light.corner_lamp": 30, "switch.christmas_tree": 100}
 
 
@@ -16,6 +18,7 @@ def call(path, body=None):
 
 
 def state(eid):
+    if not eid: return None
     try: return call("states/" + eid)
     except Exception as e: print("ha:", eid, e, flush=True); return None
 
@@ -168,6 +171,7 @@ def reachable():
 
 
 def weather():
+    if not CFG["weather"]: return None
     if SAMPLE: return sample_weather()
     s = state(CFG["weather"])
     if not s or s["state"] in ("unavailable", "unknown"): return None
@@ -230,7 +234,7 @@ def vacuum():
         s = sample_vacuum["state"]
         return {"state": s, "battery": 100 if s == "docked" else 82, "room": "Kitchen" if s == "cleaning" else None, "minutes": 12, "error": None,
                 "last": dt.datetime.now().replace(hour=11, minute=20)}
-    pre = CFG["vacuum_sensors"]
+    pre = CFG["vacuum_sensors"] or "sensor.none_"
     with ThreadPoolExecutor(8) as p:
         v, b, r, t, e, l = p.map(state, (CFG["vacuum"], pre + "battery_level", pre + "current_room", pre + "cleaning_time", pre + "error", CFG["vacuum_last"]))
     val = lambda s: None if not s or s["state"] in ("unavailable", "unknown", "") else s["state"]
@@ -251,16 +255,18 @@ def set_mode(mode): call("services/select/select_option", {"entity_id": CFG["vac
 def clean(rooms, mop):
     """Starts in these rooms (none = everywhere). Only from a resting vacuum. Runs in its own thread: the mode takes a while."""
     v, m = CFG["vacuum"], CFG["vacuum_mode"]
+    if not v: return
     if SAMPLE: sample_vacuum["state"] = "cleaning"; return
     if (state(v) or {}).get("state") not in ("docked", "idle"): return
-    want = m["mop"] if mop else m["vacuum"]
-    if mop: open(MOPPED, "w").close()
-    if (state(m["entity"]) or {}).get("state") != want:
-        set_mode(want)
-        for _ in range(15):
-            time.sleep(2)
-            if (state(m["entity"]) or {}).get("state") == want: break
-        else: print("vacuum: the mode did not change, not starting", flush=True); return
+    if m:       # without it the vacuum keeps the mode it has
+        want = m["mop"] if mop else m["vacuum"]
+        if mop: open(MOPPED, "w").close()
+        if (state(m["entity"]) or {}).get("state") != want:
+            set_mode(want)
+            for _ in range(15):
+                time.sleep(2)
+                if (state(m["entity"]) or {}).get("state") == want: break
+            else: print("vacuum: the mode did not change, not starting", flush=True); return
     if rooms: call("services/dreame_vacuum/vacuum_clean_segment", {"entity_id": v, "segments": rooms})
     else: call("services/vacuum/start", {"entity_id": v})
 
@@ -273,7 +279,7 @@ def vacuum_do(what):
 
 def mode_back():
     """After mopping the vacuum would mop on every next run: puts it back once the job has ended. Called every minute."""
-    if SAMPLE or not os.path.exists(MOPPED) or time.time() - os.path.getmtime(MOPPED) < 300: return
+    if SAMPLE or not CFG["vacuum_mode"] or not os.path.exists(MOPPED) or time.time() - os.path.getmtime(MOPPED) < 300: return
     if (state(CFG["vacuum_sensors"] + "task_status") or {}).get("state") != "completed": return
     if (state(CFG["vacuum"]) or {}).get("state") not in ("docked", "idle", "returning"): return
     m = CFG["vacuum_mode"]

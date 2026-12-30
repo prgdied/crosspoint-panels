@@ -10,6 +10,7 @@
   "indoor": "sensor.indoor_temperature",
   "humidity": "sensor.indoor_humidity",
   "power": "sensor.total_power",
+  "tv": true,
   "vacuum": "vacuum.robot",
   "vacuum_sensors": "sensor.robot_",
   "vacuum_mode": {"entity": "select.robot_cleaning_mode", "vacuum": "sweeping", "mop": "mopping_after_sweeping"},
