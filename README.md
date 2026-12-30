@@ -60,6 +60,10 @@ them by series and lets you pick, without moving or deleting a single file.
 <td align="center" valign="top"><img src="docs/images/fork/sleep-timer.png" width="230" alt="A new picture while it sleeps"><br><sub>A new picture while it sleeps</sub></td>
 </tr></table>
 
+<table><tr>
+<td align="center" valign="top"><img src="docs/images/fork/sleep-hidden.png" width="230" alt="Hidden files: off, on, or nothing else"><br><sub>Hidden files: off, on, or nothing else</sub></td>
+</tr></table>
+
 | | CrossPoint 2.1.0 | This fork |
 |---|---|---|
 | Asleep outside a book | random file from `/sleep` | random, but only from what you turned on: manga covers, saved pages, covers of your EPUBs |
