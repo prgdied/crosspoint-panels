@@ -61,6 +61,7 @@ them by series and lets you pick, without moving or deleting a single file.
 </tr></table>
 
 <table><tr>
+<td align="center" valign="top"><img src="docs/images/fork/sleep-mine.png" width="230" alt="Your own pictures, each with a switch"><br><sub>Your own pictures, each with a switch</sub></td>
 <td align="center" valign="top"><img src="docs/images/fork/sleep-hidden.png" width="230" alt="Hidden files: off, on, or nothing else"><br><sub>Hidden files: off, on, or nothing else</sub></td>
 </tr></table>
 
