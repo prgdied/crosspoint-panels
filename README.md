@@ -1,6 +1,80 @@
 # CrossPoint Reader
 
-> **Unofficial fork** of [CrossPoint](https://github.com/crosspoint-reader/crosspoint-reader) with pages and a clock from your own server (made for Home Assistant), a manga menu and selectable sleep pictures. See [FORK.md](FORK.md).
+> **Unofficial fork** of [CrossPoint](https://github.com/crosspoint-reader/crosspoint-reader) 2.1.0 that turns the reader into a remote and a bedside clock for your home, and makes it nicer for manga.
+
+## Home > Panels: your home on e-paper
+
+Lights, vacuum, weather, lists and a TV remote, on real buttons. The pages come from a small server on your own network, included here for
+**Home Assistant**. The reader only shows pictures and reports presses, so new pages never need new firmware, and tabs you have no use for disappear.
+
+<table><tr>
+<td align="center" valign="top"><img src="docs/images/fork/panels-home.png" width="175" alt="Overview"><br><sub>Overview</sub></td>
+<td align="center" valign="top"><img src="docs/images/fork/panels-lights.png" width="175" alt="Lights: hold for brightness"><br><sub>Lights: hold for brightness</sub></td>
+<td align="center" valign="top"><img src="docs/images/fork/panels-vacuum.png" width="175" alt="Vacuum by room"><br><sub>Vacuum by room</sub></td>
+<td align="center" valign="top"><img src="docs/images/fork/panels-weather.png" width="175" alt="Weather"><br><sub>Weather</sub></td>
+</tr></table>
+
+<table><tr>
+<td align="center" valign="top"><img src="docs/images/fork/panels-lists.png" width="175" alt="Shopping and to-do lists"><br><sub>Shopping and to-do lists</sub></td>
+<td align="center" valign="top"><img src="docs/images/fork/panels-remote.png" width="175" alt="TV remote (Android TV)"><br><sub>TV remote (Android TV)</sub></td>
+<td align="center" valign="top"><img src="docs/images/fork/panels-sleep-settings.png" width="175" alt="Choosing the clock's look"><br><sub>Choosing the clock's look</sub></td>
+</tr></table>
+
+A press goes out at once, even while the screen is still busy painting. **[Set it up in five steps](panel-server/README.md#set-up)**
+
+## Panel clock: a sleep screen that tells the time
+
+Asleep, the reader shows the time, weather, next appointment and lights. It changes the minutes itself without Wi-Fi and fetches a new picture about
+every half hour. If the server can't be reached, a calm scene with the last known weather takes over. Fall asleep in Panels and you wake up in Panels.
+
+<table><tr>
+<td align="center" valign="top"><img src="docs/images/fork/clock-night.png" width="175" alt="Normal"><br><sub>Normal</sub></td>
+<td align="center" valign="top"><img src="docs/images/fork/clock-christmas.png" width="175" alt="Christmas"><br><sub>Christmas</sub></td>
+<td align="center" valign="top"><img src="docs/images/fork/clock-calm-day.png" width="175" alt="Calm, by day"><br><sub>Calm, by day</sub></td>
+<td align="center" valign="top"><img src="docs/images/fork/clock-calm-night.png" width="175" alt="Calm, by night"><br><sub>Calm, by night</sub></td>
+</tr></table>
+
+<table><tr>
+<td align="center" valign="top"><img src="docs/images/fork/clock-horizontal.png" width="480" alt="Horizontal, for standing on its side"><br><sub>Horizontal, for standing on its side</sub></td>
+</tr></table>
+
+## Manga menu
+
+Confirm in a manga (`.xtc` / `.xtch`) opens a real menu instead of only the chapter list: bookmarks, screenshots with all four grays, Go to %,
+and **Create sleep screen**, which turns the page you are looking at into a sleep picture. Too dark? "Lighter" brings up the shadows.
+
+## Sleep pictures: you choose what shows up
+
+CrossPoint picks a random file from `/sleep`. With a few hundred manga covers on the card you may want a say in that. **Settings > Display > Sleep pictures** groups
+them by series and lets you pick, without moving or deleting a single file.
+
+<table><tr>
+<td align="center" valign="top"><img src="docs/images/fork/sleep-main.png" width="230" alt="Everything that can appear, and how much of it is on"><br><sub>Everything that can appear, and how much of it is on</sub></td>
+<td align="center" valign="top"><img src="docs/images/fork/sleep-manga.png" width="230" alt="Select turns a series on or off"><br><sub>Select turns a series on or off</sub></td>
+<td align="center" valign="top"><img src="docs/images/fork/sleep-series.png" width="230" alt="Hold Select: the latest ten, a range, or one by one"><br><sub>Hold Select: the latest ten, a range, or one by one</sub></td>
+</tr></table>
+
+<table><tr>
+<td align="center" valign="top"><img src="docs/images/fork/manga-menu.png" width="230" alt="The menu inside a manga"><br><sub>The menu inside a manga</sub></td>
+<td align="center" valign="top"><img src="docs/images/fork/sleep-saved.png" width="230" alt="Pages you saved yourself"><br><sub>Pages you saved yourself</sub></td>
+<td align="center" valign="top"><img src="docs/images/fork/sleep-timer.png" width="230" alt="A new picture while it sleeps"><br><sub>A new picture while it sleeps</sub></td>
+</tr></table>
+
+| | CrossPoint 2.1.0 | This fork |
+|---|---|---|
+| Asleep outside a book | random file from `/sleep` | random, but only from what you turned on: manga covers, saved pages, covers of your EPUBs |
+| Asleep inside a manga (Cover + Custom) | the book's cover | its cover or one of the pages you saved from that series |
+| While asleep | the picture stays | can change every 5 seconds to 1 day (off by default) |
+| Power pressed too early | wait until it is asleep | it wakes up again right away |
+
+<sub>The menus are drawn by the firmware's own code, on a computer. The series in them are made up. Panels and clocks are drawn by the included server with sample data.</sub>
+
+Built and used on the **Xteink X4 Classic** only. Unofficial: please don't report problems with it to the CrossPoint project.
+**[All details, file names, build and install](FORK.md)**
+
+---
+
+Everything below is CrossPoint's own README.
 
 [![Fund contributors](https://img.shields.io/badge/%F0%9F%91%91_Fund_contributors-royalty.dev-BB953A?style=for-the-badge&labelColor=1a1a1a)](https://app.royalty.dev/crosspoint-reader/crosspoint-reader)
 
