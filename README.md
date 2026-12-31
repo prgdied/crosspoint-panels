@@ -56,7 +56,7 @@ them by series and lets you pick, without moving or deleting a single file.
 
 <table><tr>
 <td align="center" valign="top"><img src="docs/images/fork/manga-menu.png" width="230" alt="The menu inside a manga"><br><sub>The menu inside a manga</sub></td>
-<td align="center" valign="top"><img src="docs/images/fork/sleep-saved.png" width="230" alt="Pages you saved yourself"><br><sub>Pages you saved yourself</sub></td>
+<td align="center" valign="top"><img src="docs/images/fork/sleep-saved.png" width="230" alt="Custom covers of a book: saved pages and added pictures"><br><sub>Custom covers of a book: saved pages and added pictures</sub></td>
 <td align="center" valign="top"><img src="docs/images/fork/sleep-timer.png" width="230" alt="A new picture while it sleeps"><br><sub>A new picture while it sleeps</sub></td>
 </tr></table>
 
@@ -67,8 +67,8 @@ them by series and lets you pick, without moving or deleting a single file.
 
 | | CrossPoint 2.1.0 | This fork |
 |---|---|---|
-| Asleep outside a book | random file from `/sleep` | random, but only from what you turned on: manga covers, saved pages, covers of your EPUBs |
-| Asleep inside a manga (Cover + Custom) | the book's cover | its cover or one of the pages you saved from that series |
+| Asleep outside a book | random file from `/sleep` | random, but only from what you turned on: manga covers, custom covers, covers of your EPUBs |
+| Asleep inside a manga (Cover + Custom) | the book's cover | the volume or chapter art for the page you are on, or one of your custom covers |
 | While asleep | the picture stays | can change every 5 seconds to 1 day (off by default) |
 | Power pressed too early | wait until it is asleep | it wakes up again right away |
 
