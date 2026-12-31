@@ -20,7 +20,7 @@ Confirm in a manga opens a menu instead of only the chapter list: chapters, book
 - **Screenshots** of a manga page hold the whole page with its grays, in `/screenshots/<title>/`.
 - **Sleeping inside a manga** (Sleep Screen = Cover + Custom) shows its cover or a saved page of its series.
 - **Your own pictures for a book**: BMPs in `/sleep/<series>/` are shown the same way, also asleep inside an ebook. The folder of an ebook is its
-  file name without `.epub`; downloads from Kavita (`⭘ Series - Title.epub`) go by series, and `014_little_women.epub` is `Little Women`.
+  file name without `.epub`; downloads from Kavita (`⭘ Series - Title.epub`, with or without the author in front) go by series, and `014_little_women.epub` is `Little Women`.
 
 ## Settings > Display > Sleep pictures
 Chooses what may appear when the reader falls asleep anywhere else. Files are never moved; the choices are in `/.crosspoint/sleep-pictures.txt`.
